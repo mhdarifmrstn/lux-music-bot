@@ -109,28 +109,52 @@ type scannedTrack struct {
 }
 
 // maxHistoryScan is the number of messages scanned below the replied audio.
-const maxHistoryScan = 15
+const (
+	maxHistoryScan  = 15
+	maxHistoryPages = 5
+)
 
-// scanAudioBelow fetches the chat history right below the replied audio message
-// and queues audio files found there. Only the consecutive run of audio files
-// is queued: scanning stops at the first non-audio message. It returns the tracks
-// that were queued, in chat order.
+// scanAudioBelow fetches the chat history below the replied audio message and
+// queues audio files found there. It pages down from the newest messages until
+// it reaches the replied audio, then scans only the maxHistoryScan messages
+// right below it. Only the consecutive run of audio files is queued: scanning
+// stops at the first non-audio message. It returns the tracks that were queued,
+// in chat order.
 func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
-	history, err := c.GetChatHistory(chatID, fromMessageID, maxHistoryScan+1, -maxHistoryScan, nil)
-	if err != nil {
-		c.Logger.Warn("GetChatHistory failed", "error", err)
-		return nil
+	var below []td.Message
+	var cursor int64
+	for pages := 0; pages < maxHistoryPages; pages++ {
+		history, err := c.GetChatHistory(chatID, cursor, 100, 0, nil)
+		if err != nil {
+			c.Logger.Warn("GetChatHistory failed", "error", err)
+			break
+		}
+		msgs := history.Messages
+		if len(msgs) == 0 {
+			break
+		}
+		reached := false
+		for _, msg := range msgs {
+			if msg.Id <= fromMessageID {
+				reached = true
+				break
+			}
+			below = append(below, msg)
+		}
+		if reached || len(msgs) < 100 {
+			break
+		}
+		cursor = msgs[len(msgs)-1].Id
 	}
 
-	msgs := history.Messages
+	// Keep only the messages closest to the replied audio (the tail, newest first).
+	if len(below) > maxHistoryScan {
+		below = below[len(below)-maxHistoryScan:]
+	}
+
 	var added []scannedTrack
-	// GetChatHistory returns newest first, so walk backwards to queue in chat order.
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := &msgs[i]
-		if msg.Id <= fromMessageID {
-			// The replied audio itself, or anything older.
-			continue
-		}
+	for i := len(below) - 1; i >= 0; i-- {
+		msg := &below[i]
 		if !isAudioMedia(msg) {
 			// Stop at the first non-audio message.
 			break
