@@ -12,12 +12,14 @@ import (
 	"ashokshau/tgmusic/config"
 	"ashokshau/tgmusic/src/core"
 	"ashokshau/tgmusic/src/core/cache"
+	"ashokshau/tgmusic/src/vc"
 	"fmt"
 	"html"
 	"log/slog"
 	"strings"
 
 	td "github.com/AshokShau/gotdbot"
+	tg "github.com/amarnathcjd/gogram/telegram"
 )
 
 const maxQueueTracks = 10
@@ -115,40 +117,48 @@ const (
 )
 
 // scanAudioBelow fetches the chat history below the replied audio message and
-// queues audio files found there. It pages down from the newest messages until
-// it reaches the replied audio, then scans only the maxHistoryScan messages
-// right below it. Only the consecutive run of audio files is queued: scanning
-// stops at the first non-audio message. It returns the tracks that were queued,
-// in chat order.
+// queues audio files found there. getChatHistory is not available to bots, so
+// the history is fetched via the assistant (user) account, which returns the
+// server-side message IDs. Those are converted to TDLib IDs (server ID shifted
+// left by 20 bits) to fetch the message contents with the bot. Only the
+// consecutive run of audio files is queued: scanning stops at the first
+// non-audio message. It returns the tracks that were queued, in chat order.
 func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
-	var below []td.Message
-	var cursor int64
+	assistant, _, err := vc.Calls.GetGroupAssistant(chatID)
+	if err != nil || assistant == nil || assistant.App == nil || !assistant.App.IsConnected() {
+		c.Logger.Warn("assistant unavailable for /playr history scan", "chat_id", chatID, "error", err)
+		return nil
+	}
+
+	serverFromID := int32(fromMessageID >> 20)
+
+	var below []int32
+	var offset int32
 	for pages := 0; pages < maxHistoryPages; pages++ {
-		history, err := c.GetChatHistory(chatID, cursor, 100, 0, nil)
+		history, err := assistant.App.GetHistory(chatID, &tg.HistoryOption{Limit: 100, Offset: offset, SleepThresholdMs: 20})
 		if err != nil {
-			c.Logger.Warn("GetChatHistory failed", "error", err, "chat_id", chatID, "cursor", cursor)
+			c.Logger.Warn("assistant GetHistory failed", "error", err, "chat_id", chatID, "offset", offset)
 			break
 		}
-		msgs := history.Messages
-		c.Logger.Info("GetChatHistory page", "chat_id", chatID, "page", pages, "count", len(msgs), "cursor", cursor, "total_count", history.TotalCount)
-		if len(msgs) == 0 {
+		c.Logger.Info("assistant history page", "chat_id", chatID, "page", pages, "count", len(history), "offset", offset)
+		if len(history) == 0 {
 			break
 		}
 		reached := false
-		for _, msg := range msgs {
-			if msg.Id <= fromMessageID {
+		for _, msg := range history {
+			if msg.ID <= serverFromID {
 				reached = true
 				break
 			}
-			below = append(below, msg)
+			below = append(below, msg.ID)
 		}
-		if reached || len(msgs) < 100 {
+		if reached || len(history) < 100 {
 			break
 		}
-		cursor = msgs[len(msgs)-1].Id
+		offset = history[len(history)-1].ID
 	}
 
-	c.Logger.Info("scanAudioBelow", "chat_id", chatID, "replied_id", fromMessageID, "fetched_below", len(below))
+	c.Logger.Info("scanAudioBelow", "chat_id", chatID, "replied_id", fromMessageID, "server_id", serverFromID, "fetched_below", len(below))
 
 	// Keep only the messages closest to the replied audio (the tail, newest first).
 	if len(below) > maxHistoryScan {
@@ -157,13 +167,14 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
 
 	var added []scannedTrack
 	for i := len(below) - 1; i >= 0; i-- {
-		msg := &below[i]
-		contentType := "nil"
-		if msg.Content != nil {
-			contentType = msg.Content.GetType()
+		// TDLib message IDs are server message IDs shifted left by 20 bits.
+		msg, err := c.GetMessage(chatID, int64(below[i])<<20)
+		if err != nil {
+			c.Logger.Warn("GetMessage failed", "error", err, "chat_id", chatID, "server_id", below[i])
+			continue
 		}
 		if !isAudioMedia(msg) {
-			c.Logger.Info("scanAudioBelow stop at non-audio", "chat_id", chatID, "msg_id", msg.Id, "content", contentType)
+			c.Logger.Info("scanAudioBelow stop at non-audio", "chat_id", chatID, "msg_id", msg.Id)
 			// Stop at the first non-audio message.
 			break
 		}
