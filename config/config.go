@@ -42,6 +42,7 @@ var (
 	Port                = getEnv("PORT", "6060")
 	AutoLeave           = getEnvBool("AUTO_LEAVE", false)
 	EnableVideoPlayback = getEnvBool("ENABLE_VPLAY", true)
+	PlayrBatch          = getEnvInt("PLAYR_BATCH", 10)
 
 	DEVS        []int64
 	CookiesPath []string
@@ -110,6 +111,14 @@ func getEnvInt64(key string, defaultValue int64) int64 {
 func getEnvInt32(key string, defaultValue int32) int32 {
 	if value, err := strconv.ParseInt(os.Getenv(key), 10, 32); err == nil {
 		return int32(value)
+	}
+	return defaultValue
+}
+
+// getEnvInt gets environment variable as int with default value
+func getEnvInt(key string, defaultValue int) int {
+	if value, err := strconv.Atoi(os.Getenv(key)); err == nil {
+		return value
 	}
 	return defaultValue
 }

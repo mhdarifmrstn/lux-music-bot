@@ -47,6 +47,11 @@
       "required": false,
       "value": "524288000"
     },
+    "PLAYR_BATCH": {
+      "description": "Number of audio files to auto-add to the queue after /playr (0 disables batch mode).",
+      "required": false,
+      "value": "10"
+    },
     "STRING1": {
       "description": "Pyrogram/Telethon/Gogram session string.",
       "required": true

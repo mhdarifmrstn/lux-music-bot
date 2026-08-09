@@ -138,6 +138,7 @@ The bot is configured via environment variables. See `sample.env` for all option
 | `SONG_DURATION_LIMIT` | Max song duration in seconds              |    ❌     |
 | `API_KEY`             | Your API key                              |    ❌     |
 | `COOKIES_URL`         | YouTube cookies URL via https://batbin.me |    ❌     |
+| `PLAYR_BATCH`         | Audio files to auto-add after /playr (0 = off) | ❌     |
 
 </details>
 
@@ -149,6 +150,7 @@ The bot is configured via environment variables. See `sample.env` for all option
 <summary><b>Click to view Admin Commands</b></summary>
 
 - `/play <query|url>` - Play a song or video.
+- `/playr` - Play a replied audio file; subsequent audio files are auto-queued.
 - `/vplay <query|url>` - Force video play.
 - `/skip` - Skip the current track.
 - `/pause` - Pause playback.

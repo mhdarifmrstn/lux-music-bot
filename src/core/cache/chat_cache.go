@@ -10,7 +10,9 @@ package cache
 
 import (
 	"ashokshau/tgmusic/src/utils"
+	"fmt"
 	"sync"
+	"time"
 )
 
 // ChatData holds the state of a chat's music queue.
@@ -230,6 +232,7 @@ func (c *ChatCacher) ClearChat(chatID int64) {
 		}
 		delete(c.chatCache, chatID)
 	}
+	PlayrCache.Delete(playrKey(chatID))
 }
 
 // GetQueueLength returns the number of tracks queued for a chat.
@@ -315,3 +318,33 @@ func (c *ChatCacher) GetTrackIfExists(chatID int64, trackID string) *utils.Cache
 
 // ChatCache is the global instance.
 var ChatCache = newChatCacher()
+
+// PlayrState tracks an active /playr batch collection session for a chat.
+type PlayrState struct {
+	UserID    int64
+	Remaining int
+	Total     int
+}
+
+// PlayrCache holds the active /playr audio collection sessions per chat.
+// Each entry expires automatically if no audio is sent within the TTL.
+var PlayrCache = NewCache[PlayrState](15 * time.Minute)
+
+func playrKey(chatID int64) string {
+	return fmt.Sprintf("playr:%d", chatID)
+}
+
+// GetPlayrState returns the active /playr collection state for a chat, if any.
+func GetPlayrState(chatID int64) (PlayrState, bool) {
+	return PlayrCache.Get(playrKey(chatID))
+}
+
+// SetPlayrState stores or refreshes the /playr collection state for a chat.
+func SetPlayrState(chatID int64, state PlayrState) {
+	PlayrCache.SetWithTTL(playrKey(chatID), state, 15*time.Minute)
+}
+
+// ClearPlayrState removes the /playr collection state for a chat.
+func ClearPlayrState(chatID int64) {
+	PlayrCache.Delete(playrKey(chatID))
+}

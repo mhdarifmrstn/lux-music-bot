@@ -56,6 +56,7 @@ func LoadModules(c *gotdbot.Client) {
 	c.OnCommand("ping", pingHandler)
 	c.OnCommand("play", playHandler)
 	c.OnCommand("p", playHandler)
+	c.OnCommand("playr", rPlayHandler)
 	c.OnCommand("fplay", fPlayHandler)
 	c.OnCommand("fp", fPlayHandler)
 	c.OnCommand("vplay", vPlayHandler)
@@ -84,6 +85,7 @@ func LoadModules(c *gotdbot.Client) {
 
 	c.OnUpdateChatMember(handleParticipant, nil)
 	c.OnUpdateNewMessage(handleVoiceChatMessage, nil)
+	c.OnUpdateNewMessage(handlePlayrCollect, nil)
 
 	c.Logger.Debug("Handlers loaded successfully")
 }

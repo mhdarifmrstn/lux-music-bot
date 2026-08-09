@@ -76,6 +76,28 @@ func isValidMedia(reply *td.Message) bool {
 	return false
 }
 
+// isAudioMedia checks whether a message contains playable audio.
+func isAudioMedia(reply *td.Message) bool {
+	if reply == nil || reply.Content == nil {
+		return false
+	}
+
+	switch msg := reply.Content.(type) {
+
+	case *td.MessageAudio,
+		*td.MessageVoiceNote:
+		return true
+
+	case *td.MessageDocument:
+		if msg.Document == nil {
+			return false
+		}
+		return strings.HasPrefix(strings.ToLower(msg.Document.MimeType), "audio/")
+	}
+
+	return false
+}
+
 func getFile(m *td.Message) (*td.File, string) {
 	if m == nil || m.Content == nil {
 		return nil, ""
