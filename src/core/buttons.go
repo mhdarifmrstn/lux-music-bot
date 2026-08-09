@@ -227,3 +227,13 @@ func QueueMarkup(trackID string) *gotdbot.ReplyMarkupInlineKeyboard {
 		},
 	}
 }
+
+// PlayrCancelMarkup returns the keyboard for the /playr response, allowing the
+// requester to cancel the batch mode and remove the scanned tracks.
+func PlayrCancelMarkup() *gotdbot.ReplyMarkupInlineKeyboard {
+	return &gotdbot.ReplyMarkupInlineKeyboard{
+		Rows: [][]gotdbot.InlineKeyboardButton{
+			{cb("Cancel", "playr_cancel", gotdbot.ButtonStyleDanger{})},
+		},
+	}
+}

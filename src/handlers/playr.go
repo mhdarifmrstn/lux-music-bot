@@ -10,6 +10,7 @@ package handlers
 
 import (
 	"ashokshau/tgmusic/config"
+	"ashokshau/tgmusic/src/core"
 	"ashokshau/tgmusic/src/core/cache"
 	"fmt"
 	"html"
@@ -66,10 +67,16 @@ func rPlayHandler(c *td.Client, m *td.Message) error {
 	addedBelow := scanAudioBelow(c, chatID, rMsg.Id)
 
 	if config.PlayrBatch > 0 {
+		trackIDs := make([]string, 0, len(addedBelow))
+		for _, t := range addedBelow {
+			trackIDs = append(trackIDs, t.TrackID)
+		}
+
 		cache.SetPlayrState(chatID, cache.PlayrState{
 			UserID:    m.SenderID(),
 			Remaining: config.PlayrBatch,
 			Total:     config.PlayrBatch,
+			TrackIDs:  trackIDs,
 		})
 	}
 
@@ -77,8 +84,8 @@ func rPlayHandler(c *td.Client, m *td.Message) error {
 	sb.WriteString("✅ <b>Playing replied audio.</b>")
 	if len(addedBelow) > 0 {
 		sb.WriteString("\n\n📥 <b>Added to queue from below:</b>\n<blockquote expandable>")
-		for i, name := range addedBelow {
-			fmt.Fprintf(&sb, "\n<b>%d.</b> %s", i+1, html.EscapeString(name))
+		for i, track := range addedBelow {
+			fmt.Fprintf(&sb, "\n<b>%d.</b> %s", i+1, html.EscapeString(track.Name))
 		}
 		sb.WriteString("\n</blockquote>")
 	}
@@ -86,9 +93,19 @@ func rPlayHandler(c *td.Client, m *td.Message) error {
 		fmt.Fprintf(&sb, "\n\n🎵 <b>Batch mode active:</b> send up to <b>%d</b> more audio files and they'll be added to the queue automatically.", config.PlayrBatch)
 	}
 
-	_, _ = updater.EditText(c, sb.String(), &td.EditTextMessageOpts{ParseMode: "HTML"})
+	editOpts := &td.EditTextMessageOpts{ParseMode: "HTML"}
+	if len(addedBelow) > 0 || config.PlayrBatch > 0 {
+		editOpts.ReplyMarkup = core.PlayrCancelMarkup()
+	}
+	_, _ = updater.EditText(c, sb.String(), editOpts)
 
 	return nil
+}
+
+// scannedTrack is an audio file found below the replied audio and queued by /playr.
+type scannedTrack struct {
+	Name    string
+	TrackID string
 }
 
 // maxHistoryScan is the number of messages scanned below the replied audio.
@@ -96,9 +113,9 @@ const maxHistoryScan = 15
 
 // scanAudioBelow fetches the chat history right below the replied audio message
 // and queues audio files found there. Only the consecutive run of audio files
-// is queued: scanning stops at the first non-audio message. It returns the names
-// of the tracks that were queued, in chat order.
-func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []string {
+// is queued: scanning stops at the first non-audio message. It returns the tracks
+// that were queued, in chat order.
+func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
 	history, err := c.GetChatHistory(chatID, fromMessageID, maxHistoryScan+1, -maxHistoryScan, nil)
 	if err != nil {
 		c.Logger.Warn("GetChatHistory failed", "error", err)
@@ -106,7 +123,7 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []string {
 	}
 
 	msgs := history.Messages
-	var addedNames []string
+	var added []scannedTrack
 	// GetChatHistory returns newest first, so walk backwards to queue in chat order.
 	for i := len(msgs) - 1; i >= 0; i-- {
 		msg := &msgs[i]
@@ -121,7 +138,8 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []string {
 		if cache.ChatCache.GetQueueLength(chatID) > maxQueueTracks {
 			break
 		}
-		if _track := cache.ChatCache.GetTrackIfExists(chatID, msg.RemoteFileID()); _track != nil {
+		trackID := msg.RemoteFileID()
+		if _track := cache.ChatCache.GetTrackIfExists(chatID, trackID); _track != nil {
 			continue
 		}
 
@@ -134,14 +152,45 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []string {
 			continue
 		}
 
-		if track := cache.ChatCache.GetTrackIfExists(chatID, msg.RemoteFileID()); track != nil && track.Name != "" {
-			addedNames = append(addedNames, track.Name)
-		} else {
-			addedNames = append(addedNames, fmt.Sprintf("Track %d", msg.Id))
+		name := fmt.Sprintf("Track %d", msg.Id)
+		if track := cache.ChatCache.GetTrackIfExists(chatID, trackID); track != nil && track.Name != "" {
+			name = track.Name
 		}
+		added = append(added, scannedTrack{Name: name, TrackID: trackID})
 	}
 
-	return addedNames
+	return added
+}
+
+// playrCancelHandler handles the cancel button on the /playr response. Only the
+// requester can cancel; it removes the scanned tracks from the queue and stops
+// the batch collection mode.
+func playrCancelHandler(c *td.Client, cb *td.UpdateNewCallbackQuery) error {
+	chatID := cb.ChatId
+
+	state, ok := cache.GetPlayrState(chatID)
+	if !ok {
+		_ = cb.Answer(c, 0, false, "Batch mode is not active.", "")
+		_, _ = cb.EditMessageText(c, "❌ Batch mode is not active.", &td.EditTextMessageOpts{ParseMode: "HTML"})
+		return nil
+	}
+
+	if cb.SenderUserId != state.UserID {
+		_ = cb.Answer(c, 0, true, "Only the requester can cancel.", "")
+		return nil
+	}
+
+	cache.ClearPlayrState(chatID)
+	removed := cache.ChatCache.RemoveTracksByIDs(chatID, state.TrackIDs)
+
+	text := fmt.Sprintf("❌ <b>Batch mode cancelled.</b>")
+	if removed > 0 {
+		text = fmt.Sprintf("❌ <b>Batch mode cancelled.</b>\n\nRemoved <b>%d</b> track(s) from the queue.", removed)
+	}
+
+	_ = cb.Answer(c, 0, false, "Batch mode cancelled.", "")
+	_, _ = cb.EditMessageText(c, text, &td.EditTextMessageOpts{ParseMode: "HTML"})
+	return nil
 }
 
 // handlePlayrCollect watches for audio messages while a /playr batch session

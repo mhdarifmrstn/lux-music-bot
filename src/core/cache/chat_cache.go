@@ -11,6 +11,7 @@ package cache
 import (
 	"ashokshau/tgmusic/src/utils"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -299,6 +300,30 @@ func (c *ChatCacher) GetActiveChats() []int64 {
 	return active
 }
 
+// RemoveTracksByIDs removes all tracks matching the given track IDs from the
+// queue and returns how many were removed.
+func (c *ChatCacher) RemoveTracksByIDs(chatID int64, trackIDs []string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	data, ok := c.chatCache[chatID]
+	if !ok || len(data.Queue) == 0 || len(trackIDs) == 0 {
+		return 0
+	}
+
+	removed := 0
+	filtered := make([]*utils.CachedTrack, 0, len(data.Queue))
+	for _, t := range data.Queue {
+		if t != nil && slices.Contains(trackIDs, t.TrackID) {
+			removed++
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	data.Queue = filtered
+	return removed
+}
+
 // GetTrackIfExists searches the queue for a track by ID and returns it, or nil if not found.
 func (c *ChatCacher) GetTrackIfExists(chatID int64, trackID string) *utils.CachedTrack {
 	c.mu.RLock()
@@ -324,6 +349,9 @@ type PlayrState struct {
 	UserID    int64
 	Remaining int
 	Total     int
+	// TrackIDs are the tracks added by the history scan, so the requester can
+	// cancel and remove them if anything went wrong.
+	TrackIDs []string
 }
 
 // PlayrCache holds the active /playr audio collection sessions per chat.
