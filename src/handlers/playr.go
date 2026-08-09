@@ -126,10 +126,11 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
 	for pages := 0; pages < maxHistoryPages; pages++ {
 		history, err := c.GetChatHistory(chatID, cursor, 100, 0, nil)
 		if err != nil {
-			c.Logger.Warn("GetChatHistory failed", "error", err)
+			c.Logger.Warn("GetChatHistory failed", "error", err, "chat_id", chatID, "cursor", cursor)
 			break
 		}
 		msgs := history.Messages
+		c.Logger.Info("GetChatHistory page", "chat_id", chatID, "page", pages, "count", len(msgs), "cursor", cursor, "total_count", history.TotalCount)
 		if len(msgs) == 0 {
 			break
 		}
@@ -147,6 +148,8 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
 		cursor = msgs[len(msgs)-1].Id
 	}
 
+	c.Logger.Info("scanAudioBelow", "chat_id", chatID, "replied_id", fromMessageID, "fetched_below", len(below))
+
 	// Keep only the messages closest to the replied audio (the tail, newest first).
 	if len(below) > maxHistoryScan {
 		below = below[len(below)-maxHistoryScan:]
@@ -155,10 +158,16 @@ func scanAudioBelow(c *td.Client, chatID, fromMessageID int64) []scannedTrack {
 	var added []scannedTrack
 	for i := len(below) - 1; i >= 0; i-- {
 		msg := &below[i]
+		contentType := "nil"
+		if msg.Content != nil {
+			contentType = msg.Content.GetType()
+		}
 		if !isAudioMedia(msg) {
+			c.Logger.Info("scanAudioBelow stop at non-audio", "chat_id", chatID, "msg_id", msg.Id, "content", contentType)
 			// Stop at the first non-audio message.
 			break
 		}
+		c.Logger.Info("scanAudioBelow audio found", "chat_id", chatID, "msg_id", msg.Id)
 		if cache.ChatCache.GetQueueLength(chatID) > maxQueueTracks {
 			break
 		}
