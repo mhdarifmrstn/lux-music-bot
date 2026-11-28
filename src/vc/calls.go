@@ -99,6 +99,18 @@ func (c *TelegramCalls) GetGroupAssistant(chatID int64) (*Assistant, int, error)
 	return call, clientIndex, nil
 }
 
+// Assistants returns a snapshot of all configured assistants.
+func (c *TelegramCalls) Assistants() []*Assistant {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	result := make([]*Assistant, 0, len(c.assistants))
+	for _, assistant := range c.assistants {
+		result = append(result, assistant)
+	}
+	return result
+}
+
 // playSong downloads and plays a single song. It sends a message to the chat to indicate the download status
 // and updates it with the song's information once playback begins.
 func (c *TelegramCalls) playSong(bot *td.Client, chatID int64, song *utils.CachedTrack) error {
