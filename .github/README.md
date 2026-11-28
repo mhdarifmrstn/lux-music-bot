@@ -149,9 +149,9 @@ The bot is configured via environment variables. See `sample.env` for all option
 <details>
 <summary><b>Click to view Admin Commands</b></summary>
 
-- `/play <query|url>` - Play a song or video.
+- `/play <query|url>` - Play a song or video. Also accepts private `t.me/c/<chat>/<message>` links when an assistant and the requester are members of that chat.
 - `/playr` - Play a replied audio file; subsequent audio files are auto-queued.
-- `/vplay <query|url>` - Force video play.
+- `/vplay <query|url>` - Force video play. Supports the same private message links as `/play`.
 - `/skip` - Skip the current track.
 - `/pause` - Pause playback.
 - `/resume` - Resume playback.

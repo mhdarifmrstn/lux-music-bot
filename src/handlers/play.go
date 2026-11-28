@@ -113,6 +113,10 @@ func handlePlay(c *td.Client, m *td.Message, isVideo bool, force bool) error {
 		return handleMultipleTracks(c, m, updater, tracks, chatID, isVideo, force)
 	}
 
+	if parsed, perr := utils.ParsePrivateMessageLink(input); perr == nil {
+		return handlePrivateLinkPlay(c, m, chatID, input, parsed, isVideo, force)
+	}
+
 	if match := utils.TelegramMessageRegex.FindStringSubmatch(input); match != nil {
 		rMsg, err = utils.GetMessage(c, input)
 		if err != nil {

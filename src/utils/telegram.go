@@ -24,6 +24,42 @@ var (
 	privateRe = regexp.MustCompile(`^https?://t\.me/c/(\d+)/(\d+)$`)
 )
 
+// PrivateMessageLink identifies a message in a private Telegram chat.
+type PrivateMessageLink struct {
+	ChatID    int64
+	MessageID int32
+}
+
+// ParsePrivateMessageLink parses a t.me/c/<chat>/<message> URL into the chat
+// and message IDs used by MTProto clients. The returned chat ID uses the
+// -100<channel> form.
+func ParsePrivateMessageLink(raw string) (*PrivateMessageLink, error) {
+	raw = strings.TrimSpace(raw)
+	if i := strings.IndexByte(raw, '?'); i >= 0 {
+		raw = raw[:i]
+	}
+	raw = strings.TrimSuffix(raw, "/")
+
+	m := privateRe.FindStringSubmatch(raw)
+	if m == nil {
+		return nil, errors.New("not a private Telegram message URL")
+	}
+
+	channelID, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || channelID <= 0 {
+		return nil, fmt.Errorf("invalid chat ID in private URL: %q", m[1])
+	}
+	messageID, err := strconv.ParseInt(m[2], 10, 32)
+	if err != nil || messageID <= 0 {
+		return nil, fmt.Errorf("invalid message ID in private URL: %q", m[2])
+	}
+
+	return &PrivateMessageLink{
+		ChatID:    -1000000000000 - channelID,
+		MessageID: int32(messageID),
+	}, nil
+}
+
 // GetMessage retrieves a Telegram message by its URL.
 func GetMessage(client *td.Client, url string) (*td.Message, error) {
 	url = strings.TrimSpace(url)
